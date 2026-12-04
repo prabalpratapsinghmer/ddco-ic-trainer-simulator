@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DDCO Digital IC Trainer Kit Simulator</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- =====================================================================
+       TOP CONTROL STRIP (ABOVE THE TRAINER KIT)
+       ===================================================================== -->
+  <header class="top-bar" role="banner">
+    <div class="top-bar-row">
+      <div class="brand-group">
+        <span class="brand-badge" aria-hidden="true">74LS</span>
+        <h1 class="app-title">DDCO Digital IC Trainer Kit Simulator</h1>
+      </div>
+
+      <!-- Wire Color Swatches + Auto-Color VCC/GND -->
+      <div class="control-group wire-palette-group" role="group" aria-label="Wire Color Palette">
+        <span class="control-label">Wire</span>
+        <div id="wire-swatches" class="wire-swatches">
+          <button type="button" class="color-swatch active" data-color="#e53935" style="--swatch:#e53935" title="Red — VCC (+5V)" aria-label="Red VCC"></button>
+          <button type="button" class="color-swatch" data-color="#212121" style="--swatch:#212121" title="Black — GND" aria-label="Black GND"></button>
+          <button type="button" class="color-swatch" data-color="#1e88e5" style="--swatch:#1e88e5" title="Blue — Signal" aria-label="Blue"></button>
+          <button type="button" class="color-swatch" data-color="#fdd835" style="--swatch:#fdd835" title="Yellow — Clock / Control" aria-label="Yellow"></button>
+          <button type="button" class="color-swatch" data-color="#43a047" style="--swatch:#43a047" title="Green — Signal" aria-label="Green"></button>
+          <button type="button" class="color-swatch" data-color="#fb8c00" style="--swatch:#fb8c00" title="Orange — Signal" aria-label="Orange"></button>
+          <button type="button" class="color-swatch" data-color="#8e24aa" style="--swatch:#8e24aa" title="Purple — Signal" aria-label="Purple"></button>
+          <button type="button" class="color-swatch swatch-light" data-color="#eceff1" style="--swatch:#eceff1" title="White — Signal" aria-label="White"></button>
+        </div>
+        <label class="toggle-chip" title="Automatically pick Red for VCC (+5V) and Black for GND sockets">
+          <input type="checkbox" id="chk-auto-color" checked>
+          <span>Auto VCC/GND</span>
+        </label>
+      </div>
+
+      <!-- Wire Opacity Slider (Ghost Mode 25% - 100%) -->
+      <div class="control-group opacity-group" role="group" aria-label="Wire Opacity">
+        <label for="slider-wire-opacity" class="control-label">Opacity</label>
+        <input type="range" id="slider-wire-opacity" min="25" max="100" value="100" step="5">
+        <span id="wire-opacity-val" class="opacity-val">100%</span>
+      </div>
+
+      <!-- Mode & Utility Controls -->
+      <div class="control-group actions-group" role="group" aria-label="Simulator Controls">
+        <button type="button" id="btn-ic-tray" class="ctrl-btn" aria-expanded="false" title="Open or close the 22-IC 74-Series Tray Drawer">
+          <span class="btn-dot dot-ic"></span>IC Tray (22)
+        </button>
+        <button type="button" id="btn-signal-flow" class="ctrl-btn" aria-pressed="false" title="Highlight every wire and socket live by 4-state signal (1=High, 0=Low, Z=Float, X=Conflict)">
+          <span class="btn-dot dot-flow"></span>Live Signal Flow
+        </button>
+        <button type="button" id="btn-logic-probe" class="ctrl-btn" aria-pressed="false" title="Inspect live logic state (0/1/Z/X) and equipotential net of any pin">
+          <span class="btn-dot dot-probe"></span>Logic Probe
+        </button>
+        <button type="button" id="btn-wiring-log" class="ctrl-btn" aria-expanded="false" title="View auto-generated step-by-step Wiring Log / Procedure">
+          <span class="btn-dot dot-log"></span>Wiring Log
+        </button>
+        <button type="button" id="btn-ttl-mode" class="ctrl-btn" aria-pressed="true" title="Strict Mode: floating inputs read Z. Real TTL Mode: floating inputs pull HIGH (1)">
+          Strict TTL
+        </button>
+        <button type="button" id="btn-undo-wire" class="ctrl-btn" title="Remove the last placed wire (Ctrl+Z)">Undo Wire</button>
+        <button type="button" id="btn-clear-wires" class="ctrl-btn" title="Remove all patch cords">Clear Wires</button>
+        <button type="button" id="btn-reset-board" class="ctrl-btn ctrl-btn-danger" title="Power off, eject all ICs, clear wires, and reset switches">Reset Board</button>
+        <button type="button" id="btn-toggle-sidebar" class="ctrl-btn ctrl-btn-accent" aria-expanded="false" title="Toggle Lab Guide & Free Practice Sidebar">
+          Lab Guide
+        </button>
+      </div>
+    </div>
+
+    <!-- Live Per-Slot Power Status Bar (DeldSim / LogicBench Telemetry Strip) -->
+    <div id="slot-status-bar" class="slot-status-bar" role="status" aria-label="Live ZIF Slot Power Status">
+      <div class="slot-status-items" id="slot-status-items"></div>
+      <div class="slot-status-meta">
+        <span id="status-wire-count" class="status-meta-pill">Wires: 0</span>
+        <span id="status-board-pwr" class="status-meta-pill pwr-off">Board: OFF</span>
+        <span id="status-flow-legend" class="flow-legend hidden">
+          <span class="fl-dot fl-1">1 HIGH</span>
+          <span class="fl-dot fl-0">0 LOW</span>
+          <span class="fl-dot fl-Z">Z FLOAT</span>
+          <span class="fl-dot fl-X">X SHORT</span>
+        </span>
+      </div>
+    </div>
+
+    <!-- Non-blocking Short-Circuit Warning Banner -->
+    <div id="short-circuit-banner" class="short-circuit-banner hidden" role="alert" aria-live="polite">
+      <div class="sc-content">
+        <span class="sc-icon" aria-hidden="true">⚠</span>
+        <strong class="sc-title">SHORT CIRCUIT DETECTED:</strong>
+        <span id="sc-details" class="sc-details">Conflicting voltage drivers on a shared net.</span>
+      </div>
+      <button type="button" id="btn-sc-undo" class="sc-undo-btn">Undo Last Wire</button>
+    </div>
+
+    <!-- Expandable Categorized 22-IC Tray Drawer -->
+    <section id="ic-tray-drawer" class="ic-tray-drawer collapsed" aria-label="74-Series IC Tray">
+      <div class="ic-tray-header">
+        <div class="ic-tray-title-group">
+          <span class="ic-tray-title">74-Series TTL IC Tray (22 ICs)</span>
+          <span class="ic-tray-hint">Drag any IC into SLOT 1–4 (wire-preserving hot-swap supported), or click an IC to insert into the next open bay.</span>
+        </div>
+        <button type="button" id="btn-close-ic-tray" class="ic-tray-close" aria-label="Close IC Tray">&times;</button>
+      </div>
+      <div id="ic-tray-categories" class="ic-tray-categories"></div>
+    </section>
+
+    <!-- Auto-Generated Wiring Log / Procedure Panel (DeldSim & SRMIST Inspired) -->
+    <section id="wiring-log-drawer" class="wiring-log-drawer collapsed" aria-label="Auto-Generated Wiring Log">
+      <div class="wiring-log-header">
+        <div class="ic-tray-title-group">
+          <span class="ic-tray-title">Auto-Generated Wiring Log &amp; Procedure</span>
+          <span id="wiring-log-summary" class="ic-tray-hint">0 active connections</span>
+        </div>
+        <div class="wiring-log-actions">
+          <button type="button" id="btn-toggle-wires-vis" class="ctrl-btn ctrl-btn-sm" aria-pressed="true" title="Show or hide patch cord layer">Hide Wires</button>
+          <button type="button" id="btn-copy-wiring-log" class="ctrl-btn ctrl-btn-sm" title="Copy step-by-step wiring procedure to clipboard">Copy Log</button>
+          <button type="button" id="btn-close-wiring-log" class="ic-tray-close" aria-label="Close Wiring Log">&times;</button>
+        </div>
+      </div>
+      <ol id="wiring-log-list" class="wiring-log-list"></ol>
+    </section>
+  </header>
+
+  <!-- =====================================================================
+       MAIN WORKSPACE (BENCH + TRAINER ENCLOSURE + COLLAPSIBLE LAB SIDEBAR)
+       ===================================================================== -->
+  <div class="workspace-shell">
+    <main class="workbench" id="workbench">
+      <div class="trainer-kit" id="trainer-kit">
+        <!-- Corner Phillips Mounting Screws -->
+        <span class="chassis-screw screw-tl" aria-hidden="true"></span>
+        <span class="chassis-screw screw-tr" aria-hidden="true"></span>
+        <span class="chassis-screw screw-bl" aria-hidden="true"></span>
+        <span class="chassis-screw screw-br" aria-hidden="true"></span>
+
+        <!-- ===============================================================
+             UPPER TIER (SLOPED DISPLAY & OUTPUT PANEL)
+             =============================================================== -->
+        <section class="tier-upper" aria-label="Upper Panel: BCD Display and Output Indicators">
+          <!-- Top-Left: DIGITAL IC TRAINER Banner + BCD TO DECIMAL -->
+          <div class="panel-bcd-column">
+            <div class="trainer-title-plate">DIGITAL IC TRAINER</div>
+            <div class="silkscreen-box bcd-box">
+              <div class="panel-heading">BCD TO DECIMAL</div>
+              <div class="bcd-layout">
+                <div class="bcd-pin-col bcd-col-left" id="bcd-col-1"></div>
+                <div class="bcd-bezel" aria-label="2-Digit Red 7-Segment BCD Display">
+                  <div class="bcd-digit-slot" id="bcd-digit-1"></div>
+                  <div class="bcd-digit-slot" id="bcd-digit-2"></div>
+                </div>
+                <div class="bcd-pin-col bcd-col-right" id="bcd-col-2"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Top-Right: OUTPUT INDICATORS & PINS (Strictly Top-Lined) -->
+          <div class="silkscreen-box outputs-box">
+            <div class="outputs-grid" id="outputs-grid"></div>
+            <div class="panel-heading outputs-heading">OUTPUT INDICATORS &amp; PINS</div>
+          </div>
+        </section>
+
+        <!-- Physical Chassis Tier Fold Seam -->
+        <div class="tier-seam" aria-hidden="true"></div>
+
+        <!-- ===============================================================
+             MIDDLE TIER: 4 x 16-PIN ZIF IC BAYS (SLOT 1 .. SLOT 4)
+             =============================================================== -->
+        <section class="tier-middle" aria-label="ZIF IC Sockets Slots 1 to 4">
+          <div class="zif-bays-row" id="zif-bays-row"></div>
+        </section>
+
+        <!-- ===============================================================
+             LOWER-MIDDLE TIER: LOGIC INPUT SWITCHES & PINS (LEFT HALF ONLY)
+             =============================================================== -->
+        <section class="tier-inputs" aria-label="Logic Input Switches and Pins">
+          <div class="silkscreen-box inputs-left-half">
+            <div class="panel-heading inputs-heading">LOGIC INPUT SWITCHES &amp; PINS</div>
+            <div class="inputs-grid" id="inputs-grid"></div>
+          </div>
+          <!-- Intentionally empty flat powder-coated metal deck on right half -->
+          <div class="inputs-right-empty" aria-hidden="true"></div>
+        </section>
+
+        <!-- ===============================================================
+             BOTTOM TIER: POWER, MONO PULSE, TTL CLOCK, DC SUPPLY & BREADBOARD
+             =============================================================== -->
+        <section class="tier-bottom" aria-label="Power, Clock, Mono Pulse and Solderless Breadboard">
+          <!-- Bottom-Left Utilities -->
+          <div class="bottom-left-utilities">
+            <div class="utilities-top-row">
+              <!-- POWER ON -->
+              <div class="silkscreen-box power-box">
+                <div class="power-led-wrap">
+                  <span id="led-power" class="led led-red led-power" title="Main Power Indicator"></span>
+                </div>
+                <div class="panel-heading small-heading">POWER<br>ON</div>
+                <button type="button" id="btn-power-toggle" class="spdt-toggle spdt-power" role="switch" aria-checked="false" aria-label="Main Power Switch">
+                  <span class="spdt-nut"></span>
+                  <span class="spdt-lever"></span>
+                </button>
+              </div>
+
+              <!-- MONO PULSE -->
+              <div class="silkscreen-box mono-box">
+                <div class="mono-row-top">
+                  <div class="socket-unit socket-inline">
+                    <button type="button" class="banana-socket sock-red" data-socket-id="mono-hi" aria-label="Mono Pulse HI"></button>
+                    <span class="pin-lbl">HI</span>
+                  </div>
+                </div>
+                <div class="mono-btn-wrap">
+                  <div class="panel-heading small-heading">MONO<br>PULSE</div>
+                  <button type="button" id="btn-mono-pulse" class="mono-push-btn" aria-label="Trigger Mono Pulse">
+                    <span class="mono-cap"></span>
+                  </button>
+                  <button type="button" id="btn-mono-mode" class="mini-pill-btn" title="Switch between Hold-to-Pulse and 250ms One-Shot Pulse">Hold</button>
+                </div>
+                <div class="mono-row-bot">
+                  <div class="socket-unit socket-inline">
+                    <button type="button" class="banana-socket sock-black" data-socket-id="mono-lo" aria-label="Mono Pulse LO"></button>
+                    <span class="pin-lbl">LO</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- TTL CLOCK -->
+              <div class="silkscreen-box clock-box">
+                <div class="clock-header-row">
+                  <span class="panel-heading small-heading">TTL CLOCK</span>
+                  <div class="clock-controls">
+                    <span id="led-clock" class="led led-amber led-clock" title="1 Hz Clock Heartbeat"></span>
+                    <button type="button" id="btn-clock-run" class="mini-pill-btn active" aria-pressed="true" title="Pause or Resume TTL Clock Generator">Run</button>
+                  </div>
+                </div>
+                <div class="clock-sockets-grid" id="clock-sockets-grid">
+                  <div class="socket-unit">
+                    <button type="button" class="banana-socket sock-yellow" data-socket-id="clk-1hz" aria-label="TTL Clock 1 Hz"></button>
+                    <span class="pin-lbl">1Hz</span>
+                  </div>
+                  <div class="socket-unit">
+                    <button type="button" class="banana-socket sock-yellow" data-socket-id="clk-10hz" aria-label="TTL Clock 10 Hz"></button>
+                    <span class="pin-lbl">10Hz</span>
+                  </div>
+                  <div class="socket-unit">
+                    <button type="button" class="banana-socket sock-yellow" data-socket-id="clk-100hz" aria-label="TTL Clock 100 Hz"></button>
+                    <span class="pin-lbl">100Hz</span>
+                  </div>
+                  <div class="socket-unit">
+                    <button type="button" class="banana-socket sock-yellow" data-socket-id="clk-1khz" aria-label="TTL Clock 1 kHz"></button>
+                    <span class="pin-lbl">1KHz</span>
+                  </div>
+                  <div class="socket-unit">
+                    <button type="button" class="banana-socket sock-yellow" data-socket-id="clk-10khz" aria-label="TTL Clock 10 kHz"></button>
+                    <span class="pin-lbl">10KHz</span>
+                  </div>
+                  <div class="socket-unit">
+                    <button type="button" class="banana-socket sock-black" data-socket-id="clk-gnd" aria-label="TTL Clock GND"></button>
+                    <span class="pin-lbl">GND</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- DC POWER SUPPLY -->
+            <div class="silkscreen-box dc-power-box">
+              <div class="panel-heading small-heading">DC POWER SUPPLY</div>
+              <div class="dc-sockets-row">
+                <div class="socket-unit">
+                  <button type="button" class="banana-socket sock-black" data-socket-id="pwr-gnd-1" aria-label="DC Power GND 1"></button>
+                  <span class="pin-lbl">GND</span>
+                </div>
+                <div class="socket-unit">
+                  <button type="button" class="banana-socket sock-red" data-socket-id="pwr-5v" aria-label="DC Power +5V"></button>
+                  <span class="pin-lbl">+5V</span>
+                </div>
+                <div class="socket-unit">
+                  <button type="button" class="banana-socket sock-green" data-socket-id="pwr-neg5v" aria-label="DC Power -5V"></button>
+                  <span class="pin-lbl">-5V</span>
+                </div>
+                <div class="socket-unit">
+                  <button type="button" class="banana-socket sock-black" data-socket-id="pwr-gnd-2" aria-label="DC Power GND 2"></button>
+                  <span class="pin-lbl">GND</span>
+                </div>
+                <div class="socket-unit">
+                  <button type="button" class="banana-socket sock-red" data-socket-id="pwr-12v" aria-label="DC Power +12V"></button>
+                  <span class="pin-lbl">+12V</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bottom-Right: BREAD BOARD -->
+          <div class="silkscreen-box breadboard-box">
+            <div class="panel-heading small-heading breadboard-heading">BREAD BOARD</div>
+            <div class="breadboard-body" id="breadboard-body"></div>
+          </div>
+        </section>
+
+        <!-- Full-Kit Interactive SVG Patch-Cord Overlay -->
+        <svg id="wire-layer" class="wire-layer" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <g id="wire-shadows"></g>
+          <g id="wire-cables"></g>
+          <g id="wire-preview-group"></g>
+        </svg>
+
+        <!-- Inline Searchable ZIF IC Quick-Picker / Hot-Swap Popover -->
+        <div id="zif-picker-popover" class="zif-picker-popover hidden" role="dialog" aria-label="Insert or Swap IC in ZIF Slot"></div>
+      </div>
+    </main>
+
+    <!-- Collapsible Right Sidebar for labs.js (Module 3) -->
+    <aside id="lab-sidebar" class="lab-sidebar collapsed" aria-label="DDCO Lab Experiments Sidebar"></aside>
+  </div>
+
+  <!-- Pinout Inspector Modal Container -->
+  <div id="pinout-modal-root"></div>
+
+  <!-- Live Wire / Socket / Logic Probe Floating Tooltip -->
+  <div id="floating-tooltip" class="floating-tooltip hidden" role="status" aria-live="off"></div>
+
+  <!-- Non-blocking Toast Notification Container -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <!-- Strict Script Loading Order -->
+  <script src="engine.js"></script>
+  <script src="ui.js"></script>
+  <script src="labs.js"></script>
+</body>
+</html>
