@@ -136,73 +136,13 @@
         <span class="chassis-screw screw-br" aria-hidden="true"></span>
 
         <!-- ===============================================================
-             UPPER TIER (SLOPED DISPLAY & OUTPUT PANEL)
+             UPPER TIER (SLOPED CLOCK/PULSE & OUTPUT PANEL)
              =============================================================== -->
-        <section class="tier-upper" aria-label="Upper Panel: BCD Display and Output Indicators">
-          <!-- Top-Left: DIGITAL IC TRAINER Banner + BCD TO DECIMAL -->
-          <div class="panel-bcd-column">
+        <section class="tier-upper" aria-label="Upper Panel: Mono Pulse, TTL Clock and Output Indicators">
+          <!-- Top-Left: DIGITAL IC TRAINER Banner + MONO PULSE & TTL CLOCK -->
+          <div class="panel-top-left-column">
             <div class="trainer-title-plate">DIGITAL IC TRAINER</div>
-            <div class="silkscreen-box bcd-box">
-              <div class="panel-heading">BCD TO DECIMAL</div>
-              <div class="bcd-layout">
-                <div class="bcd-pin-col bcd-col-left" id="bcd-col-1"></div>
-                <div class="bcd-bezel" aria-label="2-Digit Red 7-Segment BCD Display">
-                  <div class="bcd-digit-slot" id="bcd-digit-1"></div>
-                  <div class="bcd-digit-slot" id="bcd-digit-2"></div>
-                </div>
-                <div class="bcd-pin-col bcd-col-right" id="bcd-col-2"></div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Top-Right: OUTPUT INDICATORS & PINS (Strictly Top-Lined) -->
-          <div class="silkscreen-box outputs-box">
-            <div class="outputs-grid" id="outputs-grid"></div>
-            <div class="panel-heading outputs-heading">OUTPUT INDICATORS &amp; PINS</div>
-          </div>
-        </section>
-
-        <!-- Physical Chassis Tier Fold Seam -->
-        <div class="tier-seam" aria-hidden="true"></div>
-
-        <!-- ===============================================================
-             MIDDLE TIER: 4 x 16-PIN ZIF IC BAYS (SLOT 1 .. SLOT 4)
-             =============================================================== -->
-        <section class="tier-middle" aria-label="ZIF IC Sockets Slots 1 to 4">
-          <div class="zif-bays-row" id="zif-bays-row"></div>
-        </section>
-
-        <!-- ===============================================================
-             LOWER-MIDDLE TIER: LOGIC INPUT SWITCHES & PINS (LEFT HALF ONLY)
-             =============================================================== -->
-        <section class="tier-inputs" aria-label="Logic Input Switches and Pins">
-          <div class="silkscreen-box inputs-left-half">
-            <div class="panel-heading inputs-heading">LOGIC INPUT SWITCHES &amp; PINS</div>
-            <div class="inputs-grid" id="inputs-grid"></div>
-          </div>
-          <!-- Intentionally empty flat powder-coated metal deck on right half -->
-          <div class="inputs-right-empty" aria-hidden="true"></div>
-        </section>
-
-        <!-- ===============================================================
-             BOTTOM TIER: POWER, MONO PULSE, TTL CLOCK, DC SUPPLY & BREADBOARD
-             =============================================================== -->
-        <section class="tier-bottom" aria-label="Power, Clock, Mono Pulse and Solderless Breadboard">
-          <!-- Bottom-Left Utilities -->
-          <div class="bottom-left-utilities">
-            <div class="utilities-top-row">
-              <!-- POWER ON -->
-              <div class="silkscreen-box power-box">
-                <div class="power-led-wrap">
-                  <span id="led-power" class="led led-red led-power" title="Main Power Indicator"></span>
-                </div>
-                <div class="panel-heading small-heading">POWER<br>ON</div>
-                <button type="button" id="btn-power-toggle" class="spdt-toggle spdt-power" role="switch" aria-checked="false" aria-label="Main Power Switch">
-                  <span class="spdt-nut"></span>
-                  <span class="spdt-lever"></span>
-                </button>
-              </div>
-
+            <div class="top-clock-mono-row">
               <!-- MONO PULSE -->
               <div class="silkscreen-box mono-box">
                 <div class="mono-row-top">
@@ -260,6 +200,69 @@
                     <button type="button" class="banana-socket sock-black" data-socket-id="clk-gnd" aria-label="TTL Clock GND"></button>
                     <span class="pin-lbl">GND</span>
                   </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Top-Right: OUTPUT INDICATORS & PINS (Strictly Top-Lined) -->
+          <div class="silkscreen-box outputs-box">
+            <div class="outputs-grid" id="outputs-grid"></div>
+            <div class="panel-heading outputs-heading">OUTPUT INDICATORS &amp; PINS</div>
+          </div>
+        </section>
+
+        <!-- Physical Chassis Tier Fold Seam -->
+        <div class="tier-seam" aria-hidden="true"></div>
+
+        <!-- ===============================================================
+             MIDDLE TIER: 4 x 16-PIN ZIF IC BAYS (SLOT 1 .. SLOT 4)
+             =============================================================== -->
+        <section class="tier-middle" aria-label="ZIF IC Sockets Slots 1 to 4">
+          <div class="zif-bays-row" id="zif-bays-row"></div>
+        </section>
+
+        <!-- ===============================================================
+             LOWER-MIDDLE TIER: LOGIC INPUT SWITCHES & PINS (LEFT HALF ONLY)
+             =============================================================== -->
+        <section class="tier-inputs" aria-label="Logic Input Switches and Pins">
+          <div class="silkscreen-box inputs-left-half">
+            <div class="panel-heading inputs-heading">LOGIC INPUT SWITCHES &amp; PINS</div>
+            <div class="inputs-grid" id="inputs-grid"></div>
+          </div>
+          <!-- Intentionally empty flat powder-coated metal deck on right half -->
+          <div class="inputs-right-empty" aria-hidden="true"></div>
+        </section>
+
+        <!-- ===============================================================
+             BOTTOM TIER: POWER, BCD TO DECIMAL, DC SUPPLY & BREADBOARD
+             =============================================================== -->
+        <section class="tier-bottom" aria-label="Power, BCD to Decimal Display, DC Supply and Solderless Breadboard">
+          <!-- Bottom-Left Utilities -->
+          <div class="bottom-left-utilities">
+            <div class="utilities-top-row">
+              <!-- POWER ON -->
+              <div class="silkscreen-box power-box">
+                <div class="power-led-wrap">
+                  <span id="led-power" class="led led-red led-power" title="Main Power Indicator"></span>
+                </div>
+                <div class="panel-heading small-heading">POWER<br>ON</div>
+                <button type="button" id="btn-power-toggle" class="spdt-toggle spdt-power" role="switch" aria-checked="false" aria-label="Main Power Switch">
+                  <span class="spdt-nut"></span>
+                  <span class="spdt-lever"></span>
+                </button>
+              </div>
+
+              <!-- BCD TO DECIMAL -->
+              <div class="silkscreen-box bcd-box">
+                <div class="panel-heading">BCD TO DECIMAL</div>
+                <div class="bcd-layout">
+                  <div class="bcd-pin-col bcd-col-left" id="bcd-col-1"></div>
+                  <div class="bcd-bezel" aria-label="2-Digit Red 7-Segment BCD Display">
+                    <div class="bcd-digit-slot" id="bcd-digit-1"></div>
+                    <div class="bcd-digit-slot" id="bcd-digit-2"></div>
+                  </div>
+                  <div class="bcd-pin-col bcd-col-right" id="bcd-col-2"></div>
                 </div>
               </div>
             </div>

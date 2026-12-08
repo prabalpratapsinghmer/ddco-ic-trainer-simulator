@@ -29,9 +29,11 @@
   ];
 
   const CLOCK_SCHEDULE = [
-    { id: 'clk-1hz', periodMs: 500 }, { id: 'clk-10hz', periodMs: 100 },
-    { id: 'clk-100hz', periodMs: 50 }, { id: 'clk-1khz', periodMs: 35 },
-    { id: 'clk-10khz', periodMs: 25 }
+    { id: 'clk-1hz', halfPeriodMs: 500 },
+    { id: 'clk-10hz', halfPeriodMs: 50 },
+    { id: 'clk-100hz', halfPeriodMs: 20 },
+    { id: 'clk-1khz', halfPeriodMs: 12 },
+    { id: 'clk-10khz', halfPeriodMs: 6 }
   ];
 
   let activeWireColor = VCC_COLOR;
@@ -43,17 +45,27 @@
   let monoPulseTimer = null;
   let clockRunning = true;
   let clockHeartbeatTimer = null;
-  const clockLastTick = Object.create(null);
+  const clockNextTick = Object.create(null);
 
   let pendingFromId = null;
   let previewPointer = { x: 0, y: 0 };
   let hoveredSocketId = null;
+  let snapTargetSocketId = null;
   let hoveredWireId = null;
   let activeModalIc = null;
   let activeModalSlot = null;
   let wireRenderRaf = null;
+  let pointerMoveRaf = null;
+  let latestPointerEvent = null;
   let highlightTimer = null;
   let lastState = null;
+
+  let socketCenterCache = null;
+  let cachedKitSize = { width: 0, height: 0 };
+  let wireGeometryDirty = true;
+  const wireDomMap = Object.create(null);
+  let lastTooltipKey = '';
+  let lastWiringLogSig = '';
 
   const pinoutCallbacks = [];
   const socketElementMap = Object.create(null);
@@ -62,6 +74,7 @@
   const switchToggleEls = {};
   const switchDotEls = {};
   const zifSlotEls = {};
+  const slotStatusPillEls = {};
 
   let audioCtx = null;
 
@@ -197,15 +210,17 @@
   function buildBcdPanel() {
     const col1 = document.getElementById('bcd-col-1');
     const col2 = document.getElementById('bcd-col-2');
+    const weights = { A: '1', B: '2', C: '4', D: '8' };
     ['A', 'B', 'C', 'D'].forEach(function (bit) {
+      const lblText = bit + '(' + weights[bit] + ')';
       const row1 = el('div', { className: 'bcd-pin-row' });
-      row1.appendChild(el('button', { type: 'button', className: 'banana-socket sock-black', 'data-socket-id': 'bcd1-' + bit, 'aria-label': 'BCD Digit 1 Input ' + bit }));
-      row1.appendChild(el('span', { className: 'pin-lbl' }, bit));
+      row1.appendChild(el('button', { type: 'button', className: 'banana-socket sock-black', 'data-socket-id': 'bcd1-' + bit, 'aria-label': 'BCD Digit 1 Input ' + bit + ' weight ' + weights[bit] }));
+      row1.appendChild(el('span', { className: 'pin-lbl' }, lblText));
       col1.appendChild(row1);
 
       const row2 = el('div', { className: 'bcd-pin-row' });
-      row2.appendChild(el('button', { type: 'button', className: 'banana-socket sock-black', 'data-socket-id': 'bcd2-' + bit, 'aria-label': 'BCD Digit 2 Input ' + bit }));
-      row2.appendChild(el('span', { className: 'pin-lbl' }, bit));
+      row2.appendChild(el('button', { type: 'button', className: 'banana-socket sock-black', 'data-socket-id': 'bcd2-' + bit, 'aria-label': 'BCD Digit 2 Input ' + bit + ' weight ' + weights[bit] }));
+      row2.appendChild(el('span', { className: 'pin-lbl' }, lblText));
       col2.appendChild(row2);
     });
     buildSevenSegDigit(document.getElementById('bcd-digit-1'), 1);
@@ -216,7 +231,7 @@
     const grid = document.getElementById('outputs-grid');
     for (let i = 1; i <= 10; i++) {
       const col = el('div', { className: 'output-channel' });
-      const led = el('span', { id: 'led-out-' + i, className: 'led led-red', title: 'Output LED ' + i });
+      const led = el('span', { id: 'led-out-' + i, className: 'led led-output', title: 'Output LED ' + i });
       outputLedEls[i] = led;
       const unit = el('div', { className: 'socket-unit' });
       unit.appendChild(el('button', { type: 'button', className: 'banana-socket sock-red', 'data-socket-id': 'out-' + i, 'aria-label': 'Output Indicator Pin ' + i }));
@@ -639,78 +654,127 @@
    * 3. LIVE PER-SLOT POWER STATUS BAR & AUTO-GENERATED WIRING LOG
    * ========================================================================= */
 
-  function renderSlotStatusBar(state) {
+  function buildSlotStatusBar() {
     const itemsEl = document.getElementById('slot-status-items');
-    if (itemsEl) {
-      itemsEl.innerHTML = '';
-      for (let s = 1; s <= 4; s++) {
-        const icId = state.slots[s];
-        const powered = Boolean(state.icPowerStatus[s]);
-        let stClass = '', stText = 'EMPTY';
-        if (icId) {
-          if (!state.powerOn) { stText = 'OFF'; }
-          else if (powered) { stClass = ' st-ok'; stText = 'PWR OK'; }
-          else { stClass = ' st-warn'; stText = 'NO VCC/GND'; }
-        }
-        const pill = el('button', {
-          type: 'button',
-          className: 'slot-status-pill' + stClass,
-          title: icId ? ('Click to hot-swap SLOT ' + s + ' (' + icId + ')') : ('Click to insert an IC into SLOT ' + s)
-        });
-        pill.appendChild(el('span', { className: 'sp-dot' }));
-        pill.appendChild(el('span', { className: 'sp-tag' }, 'S' + s));
-        pill.appendChild(el('span', { className: 'sp-ic' }, icId || '—'));
-        pill.appendChild(el('span', { className: 'sp-state' }, stText));
-        pill.addEventListener('click', (function (slotNum) {
-          return function (ev) { ev.stopPropagation(); openZifPicker(slotNum); };
-        })(s));
-        itemsEl.appendChild(pill);
-      }
-    }
-    const wCount = document.getElementById('status-wire-count');
-    if (wCount) wCount.textContent = 'Wires: ' + state.wires.length;
-    const bPwr = document.getElementById('status-board-pwr');
-    if (bPwr) {
-      bPwr.textContent = state.powerOn ? 'Board: ON (+5V)' : 'Board: OFF';
-      bPwr.className = 'status-meta-pill ' + (state.powerOn ? 'pwr-on' : 'pwr-off');
+    if (!itemsEl) return;
+    itemsEl.innerHTML = '';
+    for (let s = 1; s <= 4; s++) {
+      const pill = el('button', {
+        type: 'button',
+        className: 'slot-status-pill',
+        title: 'Click to insert an IC into SLOT ' + s
+      });
+      const dot = el('span', { className: 'sp-dot' });
+      const tag = el('span', { className: 'sp-tag' }, 'S' + s);
+      const icSpan = el('span', { className: 'sp-ic' }, '—');
+      const stateSpan = el('span', { className: 'sp-state' }, 'EMPTY');
+      pill.appendChild(dot);
+      pill.appendChild(tag);
+      pill.appendChild(icSpan);
+      pill.appendChild(stateSpan);
+      pill.addEventListener('click', (function (slotNum) {
+        return function (ev) { ev.stopPropagation(); openZifPicker(slotNum); };
+      })(s));
+      itemsEl.appendChild(pill);
+      slotStatusPillEls[s] = { pill: pill, icSpan: icSpan, stateSpan: stateSpan, sig: '' };
     }
   }
 
-  function renderWiringLog(state) {
+  function renderSlotStatusBar(state) {
+    for (let s = 1; s <= 4; s++) {
+      const entry = slotStatusPillEls[s];
+      if (!entry) continue;
+      const icId = state.slots[s];
+      const powered = Boolean(state.icPowerStatus[s]);
+      let stClass = '', stText = 'EMPTY';
+      if (icId) {
+        if (!state.powerOn) { stText = 'OFF'; }
+        else if (powered) { stClass = ' st-ok'; stText = 'PWR OK'; }
+        else { stClass = ' st-warn'; stText = 'NO VCC/GND'; }
+      }
+      const sig = (icId || '') + '|' + stClass + '|' + stText;
+      if (entry.sig !== sig) {
+        entry.sig = sig;
+        entry.pill.className = 'slot-status-pill' + stClass;
+        entry.pill.title = icId ? ('Click to hot-swap SLOT ' + s + ' (' + icId + ')') : ('Click to insert an IC into SLOT ' + s);
+        entry.icSpan.textContent = icId || '—';
+        entry.stateSpan.textContent = stText;
+      }
+    }
+    const wCount = document.getElementById('status-wire-count');
+    if (wCount) {
+      const wTxt = 'Wires: ' + state.wires.length;
+      if (wCount.textContent !== wTxt) wCount.textContent = wTxt;
+    }
+    const bPwr = document.getElementById('status-board-pwr');
+    if (bPwr) {
+      const pTxt = state.powerOn ? 'Board: ON (+5V)' : 'Board: OFF';
+      const pCls = 'status-meta-pill ' + (state.powerOn ? 'pwr-on' : 'pwr-off');
+      if (bPwr.textContent !== pTxt) bPwr.textContent = pTxt;
+      if (bPwr.className !== pCls) bPwr.className = pCls;
+    }
+  }
+
+  function renderWiringLog(state, forceRebuild) {
     const list = document.getElementById('wiring-log-list');
     const summary = document.getElementById('wiring-log-summary');
+    const drawer = document.getElementById('wiring-log-drawer');
     if (!list || !summary) return;
-    summary.textContent = state.wires.length + (state.wires.length === 1 ? ' active connection' : ' active connections');
-    list.innerHTML = '';
+    const sumTxt = state.wires.length + (state.wires.length === 1 ? ' active connection' : ' active connections');
+    if (summary.textContent !== sumTxt) summary.textContent = sumTxt;
 
-    if (state.wires.length === 0) {
-      list.appendChild(el('li', { className: 'wiring-log-empty' }, 'No patch cords connected yet. Click any two sockets on the trainer kit to add a wire.'));
+    if (drawer && drawer.classList.contains('collapsed') && !forceRebuild) {
+      lastWiringLogSig = '';
       return;
     }
 
-    state.wires.forEach(function (w) {
-      const val = state.nodeStates[w.from] || 'Z';
-      const li = el('li', { className: 'wlog-item' });
-      const main = el('div', { className: 'wlog-main' });
-      const sw = el('span', { className: 'wlog-swatch' });
-      sw.style.background = w.color;
-      const txt = el('span', { className: 'wlog-text', title: describeEndpoint(w.from) + ' → ' + describeEndpoint(w.to) }, describeEndpoint(w.from) + ' → ' + describeEndpoint(w.to));
-      main.appendChild(sw);
-      main.appendChild(txt);
+    const structSig = [state.slots[1], state.slots[2], state.slots[3], state.slots[4]].join(',') +
+      '::' + state.wires.map(function (w) { return w.id + ':' + w.from + ':' + w.to + ':' + w.color; }).join('|');
 
-      const btns = el('div', { className: 'wlog-btns' });
-      btns.appendChild(el('span', { className: 'wlog-state st-' + val }, val));
-      const locBtn = el('button', { type: 'button', className: 'wlog-btn', title: 'Locate endpoints on board' }, 'Locate');
-      locBtn.addEventListener('click', function () { highlightSockets([w.from, w.to], 3000); });
-      const delBtn = el('button', { type: 'button', className: 'wlog-btn wlog-btn-del', title: 'Remove this wire' }, '×');
-      delBtn.addEventListener('click', function () { global.CircuitEngine.removeWire(w.id); playClickSound(420, 0.025, 0.06); });
+    if (structSig !== lastWiringLogSig || forceRebuild) {
+      lastWiringLogSig = structSig;
+      list.innerHTML = '';
 
-      btns.appendChild(locBtn);
-      btns.appendChild(delBtn);
-      li.appendChild(main);
-      li.appendChild(btns);
-      list.appendChild(li);
-    });
+      if (state.wires.length === 0) {
+        list.appendChild(el('li', { className: 'wiring-log-empty' }, 'No patch cords connected yet. Left-click any two sockets to add/short a wire; right-click a wire to remove it.'));
+        return;
+      }
+
+      state.wires.forEach(function (w) {
+        const val = state.nodeStates[w.from] || 'Z';
+        const li = el('li', { className: 'wlog-item', 'data-wlog-id': w.id });
+        const main = el('div', { className: 'wlog-main' });
+        const sw = el('span', { className: 'wlog-swatch' });
+        sw.style.background = w.color;
+        const descTxt = describeEndpoint(w.from) + ' → ' + describeEndpoint(w.to);
+        const txt = el('span', { className: 'wlog-text', title: descTxt }, descTxt);
+        main.appendChild(sw);
+        main.appendChild(txt);
+
+        const btns = el('div', { className: 'wlog-btns' });
+        btns.appendChild(el('span', { className: 'wlog-state st-' + val, 'data-wlog-state': w.from }, val));
+        const locBtn = el('button', { type: 'button', className: 'wlog-btn', title: 'Locate endpoints on board' }, 'Locate');
+        locBtn.addEventListener('click', function () { highlightSockets([w.from, w.to], 3000); });
+        const delBtn = el('button', { type: 'button', className: 'wlog-btn wlog-btn-del', title: 'Remove this wire' }, '×');
+        delBtn.addEventListener('click', function () { global.CircuitEngine.removeWire(w.id); playClickSound(420, 0.025, 0.06); });
+
+        btns.appendChild(locBtn);
+        btns.appendChild(delBtn);
+        li.appendChild(main);
+        li.appendChild(btns);
+        list.appendChild(li);
+      });
+      return;
+    }
+
+    const badges = list.querySelectorAll('[data-wlog-state]');
+    for (let i = 0; i < badges.length; i++) {
+      const fromId = badges[i].getAttribute('data-wlog-state');
+      const val = state.nodeStates[fromId] || 'Z';
+      const cls = 'wlog-state st-' + val;
+      if (badges[i].textContent !== val) badges[i].textContent = val;
+      if (badges[i].className !== cls) badges[i].className = cls;
+    }
   }
 
   function copyWiringLogToClipboard() {
@@ -783,18 +847,114 @@
    * 5. INTERACTIVE SVG PATCH-CORD ENGINE + LIVE SIGNAL FLOW OVERLAY
    * ========================================================================= */
 
+  function invalidateSocketCache() {
+    socketCenterCache = null;
+    wireGeometryDirty = true;
+  }
+
+  function ensureSocketCache() {
+    if (socketCenterCache) return socketCenterCache;
+    const kit = document.getElementById('trainer-kit');
+    if (!kit) return Object.create(null);
+    const kitRect = kit.getBoundingClientRect();
+    cachedKitSize = { width: kitRect.width, height: kitRect.height };
+    const map = Object.create(null);
+    const keys = Object.keys(socketElementMap);
+    for (let i = 0; i < keys.length; i++) {
+      const sid = keys[i];
+      const sockEl = socketElementMap[sid];
+      const rect = sockEl.getBoundingClientRect();
+      const isBb = sid.indexOf('bb-') === 0;
+      map[sid] = {
+        x: (rect.left - kitRect.left) + (rect.width / 2),
+        y: (rect.top - kitRect.top) + (rect.height / 2),
+        isBb: isBb,
+        snapRadius: isBb ? 5.6 : 14.5
+      };
+    }
+    socketCenterCache = map;
+    wireGeometryDirty = true;
+    return map;
+  }
+
   function getKitRelativePoint(clientX, clientY) {
     const rect = document.getElementById('trainer-kit').getBoundingClientRect();
     return { x: clientX - rect.left, y: clientY - rect.top };
   }
 
   function getSocketCenter(socketId) {
-    const sockEl = socketElementMap[socketId];
+    const cache = ensureSocketCache();
+    return cache[socketId] || null;
+  }
+
+  /**
+   * Resolves a socket under (clientX, clientY), piercing through SVG wires/plugs
+   * and snapping within a tight magnetic halo so shorting/stacking wires on
+   * already-wired pins or breadboard holes is always effortless.
+   */
+  function resolveSocketAtPoint(clientX, clientY, target) {
+    if (target && target.closest) {
+      const direct = target.closest('[data-socket-id]');
+      if (direct) return direct.getAttribute('data-socket-id');
+    }
+    if (typeof document.elementsFromPoint === 'function') {
+      const els = document.elementsFromPoint(clientX, clientY);
+      for (let i = 0; i < els.length; i++) {
+        const node = els[i];
+        if (node.getAttribute && node.hasAttribute && node.hasAttribute('data-socket-id')) {
+          return node.getAttribute('data-socket-id');
+        }
+        if (node.closest) {
+          const found = node.closest('[data-socket-id]');
+          if (found) return found.getAttribute('data-socket-id');
+        }
+      }
+    }
     const kit = document.getElementById('trainer-kit');
-    if (!sockEl || !kit) return null;
+    if (!kit) return null;
     const kitRect = kit.getBoundingClientRect();
-    const rect = sockEl.getBoundingClientRect();
-    return { x: (rect.left - kitRect.left) + (rect.width / 2), y: (rect.top - kitRect.top) + (rect.height / 2) };
+    if (clientX < kitRect.left || clientX > kitRect.right || clientY < kitRect.top || clientY > kitRect.bottom) {
+      return null;
+    }
+    const kx = clientX - kitRect.left;
+    const ky = clientY - kitRect.top;
+    const cache = ensureSocketCache();
+    const keys = Object.keys(cache);
+    let bestId = null;
+    let bestDistSq = Infinity;
+    for (let i = 0; i < keys.length; i++) {
+      const sid = keys[i];
+      const entry = cache[sid];
+      const dx = kx - entry.x;
+      const dy = ky - entry.y;
+      if (Math.abs(dx) > entry.snapRadius || Math.abs(dy) > entry.snapRadius) continue;
+      const dSq = dx * dx + dy * dy;
+      if (dSq <= entry.snapRadius * entry.snapRadius && dSq < bestDistSq) {
+        bestDistSq = dSq;
+        bestId = sid;
+      }
+    }
+    return bestId;
+  }
+
+  function setSnapTargetSocket(socketId) {
+    const nextId = (pendingFromId && socketId && socketId !== pendingFromId) ? socketId : null;
+    if (snapTargetSocketId === nextId) return;
+    if (snapTargetSocketId && socketElementMap[snapTargetSocketId]) {
+      socketElementMap[snapTargetSocketId].classList.remove('wire-snap-target');
+    }
+    snapTargetSocketId = nextId;
+    if (snapTargetSocketId && socketElementMap[snapTargetSocketId]) {
+      socketElementMap[snapTargetSocketId].classList.add('wire-snap-target');
+    }
+  }
+
+  function updateWireHoverHighlight() {
+    const activeWire = (!pendingFromId && !hoveredSocketId) ? hoveredWireId : null;
+    const ids = Object.keys(wireDomMap);
+    for (let i = 0; i < ids.length; i++) {
+      wireDomMap[ids[i]].groupEl.classList.toggle('wire-hovered', ids[i] === activeWire);
+    }
   }
 
   function buildWirePathD(p1, p2, seedStr) {
@@ -809,6 +969,7 @@
   }
 
   function scheduleWireRender() {
+    invalidateSocketCache();
     if (wireRenderRaf !== null) return;
     wireRenderRaf = requestAnimationFrame(function () {
       wireRenderRaf = null;
@@ -818,13 +979,114 @@
 
   function updateSocketSignalFlowClasses(state) {
     const active = signalFlowActive && state.powerOn;
-    Object.keys(socketElementMap).forEach(function (sid) {
+    const keys = Object.keys(socketElementMap);
+    for (let i = 0; i < keys.length; i++) {
+      const sid = keys[i];
       const node = socketElementMap[sid];
-      node.classList.remove('sock-sig-1', 'sock-sig-0', 'sock-sig-Z', 'sock-sig-X');
-      if (!active) return;
-      const val = state.nodeStates[sid] || 'Z';
-      if (val === '1' || val === '0' || val === 'X') node.classList.add('sock-sig-' + val);
+      const val = active ? (state.nodeStates[sid] || 'Z') : '';
+      node.classList.toggle('sock-sig-1', val === '1');
+      node.classList.toggle('sock-sig-0', val === '0');
+      node.classList.toggle('sock-sig-X', val === 'X');
+      node.classList.remove('sock-sig-Z');
+    }
+  }
+
+  function removeWireWithFeedback(wireId) {
+    if (!wireId) return false;
+    if (hoveredWireId === wireId) hoveredWireId = null;
+    const ok = global.CircuitEngine.removeWire(wireId);
+    if (ok) {
+      hideTooltip();
+      playClickSound(420, 0.025, 0.06);
+    }
+    return ok;
+  }
+
+  function createWireDomEntry(wire) {
+    const shadowPath = svgEl('path', { class: 'wire-shadow', transform: 'translate(0, 4)' });
+    const g = svgEl('g', { class: 'wire-group sig-Z', 'data-wire-id': wire.id });
+    const bodyPath = svgEl('path', { class: 'wire-body', stroke: wire.color });
+    const sheenPath = svgEl('path', { class: 'wire-sheen' });
+
+    const r1 = wire.from.indexOf('bb-') === 0 ? 4.2 : 6.2;
+    const r2 = wire.to.indexOf('bb-') === 0 ? 4.2 : 6.2;
+    const cap1Outer = svgEl('circle', { class: 'wire-cap-outer', r: r1, fill: wire.color });
+    const cap1Inner = svgEl('circle', { class: 'wire-cap-inner', r: (r1 * 0.36).toFixed(1) });
+    const cap2Outer = svgEl('circle', { class: 'wire-cap-outer', r: r2, fill: wire.color });
+    const cap2Inner = svgEl('circle', { class: 'wire-cap-inner', r: (r2 * 0.36).toFixed(1) });
+    const hitPath = svgEl('path', { class: 'wire-hit' });
+
+    // Right-click ONLY removes wire (left-click never deletes wires, allowing easy wire shorting/stacking)
+    hitPath.addEventListener('contextmenu', function (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (pendingFromId) {
+        cancelPendingWire();
+        return;
+      }
+      removeWireWithFeedback(wire.id);
     });
+    hitPath.addEventListener('mouseenter', function (ev) {
+      hoveredWireId = wire.id;
+      updateWireHoverHighlight();
+      if (!hoveredSocketId && !pendingFromId) {
+        showWireTooltip(wire, ev.clientX, ev.clientY);
+      }
+    });
+    hitPath.addEventListener('mousemove', function (ev) {
+      if (!hoveredSocketId && !pendingFromId && hoveredWireId === wire.id) {
+        showWireTooltip(wire, ev.clientX, ev.clientY);
+      }
+    });
+    hitPath.addEventListener('mouseleave', function () {
+      if (hoveredWireId === wire.id) hoveredWireId = null;
+      updateWireHoverHighlight();
+      if (!hoveredSocketId) hideTooltip();
+    });
+
+    g.appendChild(bodyPath);
+    g.appendChild(sheenPath);
+    g.appendChild(cap1Outer);
+    g.appendChild(cap1Inner);
+    g.appendChild(cap2Outer);
+    g.appendChild(cap2Inner);
+    g.appendChild(hitPath);
+
+    return {
+      id: wire.id,
+      from: wire.from,
+      to: wire.to,
+      color: wire.color,
+      shadowPath: shadowPath,
+      groupEl: g,
+      bodyPath: bodyPath,
+      sheenPath: sheenPath,
+      hitPath: hitPath,
+      cap1Outer: cap1Outer,
+      cap1Inner: cap1Inner,
+      cap2Outer: cap2Outer,
+      cap2Inner: cap2Inner,
+      hasGeometry: false,
+      lastClass: ''
+    };
+  }
+
+  function updateWireDomGeometry(entry) {
+    const p1 = getSocketCenter(entry.from);
+    const p2 = getSocketCenter(entry.to);
+    if (!p1 || !p2) return;
+    const d = buildWirePathD(p1, p2, entry.id);
+    entry.shadowPath.setAttribute('d', d);
+    entry.bodyPath.setAttribute('d', d);
+    entry.sheenPath.setAttribute('d', d);
+    entry.hitPath.setAttribute('d', d);
+    const x1 = p1.x.toFixed(1), y1 = p1.y.toFixed(1);
+    const x2 = p2.x.toFixed(1), y2 = p2.y.toFixed(1);
+    entry.cap1Outer.setAttribute('cx', x1); entry.cap1Outer.setAttribute('cy', y1);
+    entry.cap1Inner.setAttribute('cx', x1); entry.cap1Inner.setAttribute('cy', y1);
+    entry.cap2Outer.setAttribute('cx', x2); entry.cap2Outer.setAttribute('cy', y2);
+    entry.cap2Inner.setAttribute('cx', x2); entry.cap2Inner.setAttribute('cy', y2);
+    entry.hasGeometry = true;
   }
 
   function renderWires(state) {
@@ -835,75 +1097,75 @@
     const kit = document.getElementById('trainer-kit');
     if (!svg || !shadowsGroup || !cablesGroup || !kit) return;
 
-    const kitRect = kit.getBoundingClientRect();
-    svg.setAttribute('viewBox', '0 0 ' + kitRect.width + ' ' + kitRect.height);
+    ensureSocketCache();
+    const vb = '0 0 ' + cachedKitSize.width + ' ' + cachedKitSize.height;
+    if (svg.getAttribute('viewBox') !== vb) svg.setAttribute('viewBox', vb);
 
     const shortWireIds = new Set();
     state.shortCircuits.forEach(function (sc) { sc.wireIds.forEach(function (wid) { shortWireIds.add(wid); }); });
 
     const socketCounts = Object.create(null);
-    state.wires.forEach(function (w) {
+    const activeIds = new Set();
+    for (let i = 0; i < state.wires.length; i++) {
+      const w = state.wires[i];
+      activeIds.add(w.id);
       socketCounts[w.from] = (socketCounts[w.from] || 0) + 1;
       socketCounts[w.to] = (socketCounts[w.to] || 0) + 1;
-    });
+    }
 
-    Object.keys(socketElementMap).forEach(function (sid) {
+    // Remove deleted wire DOM nodes
+    const existingIds = Object.keys(wireDomMap);
+    for (let i = 0; i < existingIds.length; i++) {
+      const wid = existingIds[i];
+      if (!activeIds.has(wid)) {
+        const dead = wireDomMap[wid];
+        if (dead.shadowPath.parentNode) dead.shadowPath.parentNode.removeChild(dead.shadowPath);
+        if (dead.groupEl.parentNode) dead.groupEl.parentNode.removeChild(dead.groupEl);
+        delete wireDomMap[wid];
+        if (hoveredWireId === wid) hoveredWireId = null;
+      }
+    }
+
+    const sockKeys = Object.keys(socketElementMap);
+    for (let i = 0; i < sockKeys.length; i++) {
+      const sid = sockKeys[i];
       const node = socketElementMap[sid];
       const count = socketCounts[sid] || 0;
-      if (count > 1) { node.setAttribute('data-wire-count', String(count)); node.classList.add('stacked'); }
-      else { node.removeAttribute('data-wire-count'); node.classList.remove('stacked'); }
-    });
+      if (count > 1) {
+        const cStr = String(count);
+        if (node.getAttribute('data-wire-count') !== cStr) node.setAttribute('data-wire-count', cStr);
+        node.classList.add('stacked');
+      } else if (node.classList.contains('stacked')) {
+        node.removeAttribute('data-wire-count');
+        node.classList.remove('stacked');
+      }
+    }
 
     updateSocketSignalFlowClasses(state);
 
-    shadowsGroup.innerHTML = '';
-    cablesGroup.innerHTML = '';
-
     for (let i = 0; i < state.wires.length; i++) {
       const wire = state.wires[i];
-      const p1 = getSocketCenter(wire.from);
-      const p2 = getSocketCenter(wire.to);
-      if (!p1 || !p2) continue;
-
-      const d = buildWirePathD(p1, p2, wire.id);
+      let entry = wireDomMap[wire.id];
+      if (!entry) {
+        entry = createWireDomEntry(wire);
+        wireDomMap[wire.id] = entry;
+        shadowsGroup.appendChild(entry.shadowPath);
+        cablesGroup.appendChild(entry.groupEl);
+      }
+      if (!entry.hasGeometry || wireGeometryDirty) {
+        updateWireDomGeometry(entry);
+      }
       const isShort = shortWireIds.has(wire.id);
       const netVal = state.nodeStates[wire.from] || 'Z';
-
-      shadowsGroup.appendChild(svgEl('path', { class: 'wire-shadow', d: d, transform: 'translate(0, 4)' }));
-
-      const g = svgEl('g', {
-        class: 'wire-group sig-' + netVal + (isShort ? ' wire-short' : ''),
-        'data-wire-id': wire.id
-      });
-      g.appendChild(svgEl('path', { class: 'wire-body', d: d, stroke: wire.color }));
-      g.appendChild(svgEl('path', { class: 'wire-sheen', d: d }));
-
-      const r1 = wire.from.indexOf('bb-') === 0 ? 4.2 : 6.2;
-      const r2 = wire.to.indexOf('bb-') === 0 ? 4.2 : 6.2;
-      g.appendChild(svgEl('circle', { class: 'wire-cap-outer', cx: p1.x.toFixed(1), cy: p1.y.toFixed(1), r: r1, fill: wire.color }));
-      g.appendChild(svgEl('circle', { class: 'wire-cap-inner', cx: p1.x.toFixed(1), cy: p1.y.toFixed(1), r: (r1 * 0.36).toFixed(1) }));
-      g.appendChild(svgEl('circle', { class: 'wire-cap-outer', cx: p2.x.toFixed(1), cy: p2.y.toFixed(1), r: r2, fill: wire.color }));
-      g.appendChild(svgEl('circle', { class: 'wire-cap-inner', cx: p2.x.toFixed(1), cy: p2.y.toFixed(1), r: (r2 * 0.36).toFixed(1) }));
-
-      const hitPath = svgEl('path', { class: 'wire-hit', d: d });
-      hitPath.addEventListener('click', (function (w) {
-        return function (ev) { ev.stopPropagation(); if (pendingFromId) return; global.CircuitEngine.removeWire(w.id); hideTooltip(); playClickSound(420, 0.025, 0.06); };
-      })(wire));
-      hitPath.addEventListener('contextmenu', (function (w) {
-        return function (ev) { ev.preventDefault(); ev.stopPropagation(); global.CircuitEngine.removeWire(w.id); hideTooltip(); playClickSound(420, 0.025, 0.06); };
-      })(wire));
-      hitPath.addEventListener('mouseenter', (function (w) {
-        return function (ev) { hoveredWireId = w.id; showWireTooltip(w, ev.clientX, ev.clientY); };
-      })(wire));
-      hitPath.addEventListener('mousemove', (function (w) {
-        return function (ev) { showWireTooltip(w, ev.clientX, ev.clientY); };
-      })(wire));
-      hitPath.addEventListener('mouseleave', function () { hoveredWireId = null; hideTooltip(); });
-
-      g.appendChild(hitPath);
-      cablesGroup.appendChild(g);
+      const isHov = (!pendingFromId && !hoveredSocketId && hoveredWireId === wire.id);
+      const cls = 'wire-group sig-' + netVal + (isShort ? ' wire-short' : '') + (isHov ? ' wire-hovered' : '');
+      if (entry.lastClass !== cls) {
+        entry.lastClass = cls;
+        entry.groupEl.setAttribute('class', cls);
+      }
     }
 
+    wireGeometryDirty = false;
     renderWirePreview();
   }
 
@@ -914,14 +1176,31 @@
     if (!pendingFromId) return;
     const p1 = getSocketCenter(pendingFromId);
     if (!p1) return;
-    const color = resolveWireColor(pendingFromId, hoveredSocketId);
-    previewGroup.appendChild(svgEl('path', { class: 'wire-preview', d: buildWirePathD(p1, previewPointer, 'preview'), stroke: color }));
+    const snapCenter = (snapTargetSocketId && snapTargetSocketId !== pendingFromId) ? getSocketCenter(snapTargetSocketId) : null;
+    const p2 = snapCenter || previewPointer;
+    const color = resolveWireColor(pendingFromId, snapTargetSocketId || hoveredSocketId);
+    previewGroup.appendChild(svgEl('path', { class: 'wire-preview', d: buildWirePathD(p1, p2, 'preview'), stroke: color }));
     previewGroup.appendChild(svgEl('circle', { class: 'wire-cap-outer', cx: p1.x.toFixed(1), cy: p1.y.toFixed(1), r: pendingFromId.indexOf('bb-') === 0 ? 4.5 : 6.5, fill: color }));
+    if (snapCenter) {
+      previewGroup.appendChild(svgEl('circle', { class: 'wire-cap-outer', cx: snapCenter.x.toFixed(1), cy: snapCenter.y.toFixed(1), r: snapTargetSocketId.indexOf('bb-') === 0 ? 4.5 : 6.5, fill: color }));
+    }
+  }
+
+  function setPendingWireOrigin(socketId) {
+    const kit = document.getElementById('trainer-kit');
+    pendingFromId = socketId;
+    if (socketId && socketElementMap[socketId]) socketElementMap[socketId].classList.add('wire-origin');
+    if (kit) kit.classList.toggle('wiring-active', Boolean(socketId));
+    updateWireHoverHighlight();
   }
 
   function cancelPendingWire() {
     if (pendingFromId && socketElementMap[pendingFromId]) socketElementMap[pendingFromId].classList.remove('wire-origin');
     pendingFromId = null;
+    setSnapTargetSocket(null);
+    const kit = document.getElementById('trainer-kit');
+    if (kit) kit.classList.remove('wiring-active');
+    updateWireHoverHighlight();
     renderWirePreview();
   }
 
@@ -946,12 +1225,17 @@
     if (!tt) return;
     const st = lastState || global.CircuitEngine.getState();
     const val = st.nodeStates[wire.from] || 'Z';
-    tt.innerHTML = '';
-    const line1 = el('div', { className: 'tt-line' });
-    line1.appendChild(el('strong', null, 'Wire: ' + wire.from + ' → ' + wire.to));
-    line1.appendChild(el('span', { className: 'tt-state st-' + val }, formatStateLabel(val)));
-    tt.appendChild(line1);
-    tt.appendChild(el('div', { className: 'tt-sub' }, (st.netIds[wire.from] || '') + ' · Click or Right-Click to remove'));
+    const netId = st.netIds[wire.from] || '';
+    const key = 'w|' + wire.id + '|' + val + '|' + netId;
+    if (lastTooltipKey !== key) {
+      lastTooltipKey = key;
+      tt.innerHTML = '';
+      const line1 = el('div', { className: 'tt-line' });
+      line1.appendChild(el('strong', null, 'Wire: ' + wire.from + ' → ' + wire.to));
+      line1.appendChild(el('span', { className: 'tt-state st-' + val }, formatStateLabel(val)));
+      tt.appendChild(line1);
+      tt.appendChild(el('div', { className: 'tt-sub' }, netId + ' · Right-Click to remove'));
+    }
     tt.classList.remove('hidden');
     positionTooltip(clientX, clientY);
   }
@@ -961,13 +1245,22 @@
     if (!tt) return;
     const info = global.CircuitEngine.getSocketInfo(socketId);
     if (!info) return;
-    tt.innerHTML = '';
-    const line1 = el('div', { className: 'tt-line' });
-    const title = info.icId ? (info.icId + ' Pin ' + (info.icPin !== null ? info.icPin : 'N/C') + ' (' + (info.icPinLabel || 'N/C') + ')') : info.label;
-    line1.appendChild(el('strong', null, title));
-    line1.appendChild(el('span', { className: 'tt-state st-' + info.state }, formatStateLabel(info.state)));
-    tt.appendChild(line1);
-    tt.appendChild(el('div', { className: 'tt-sub' }, info.socketId + ' · ' + (info.netId || '') + (logicProbeActive ? ' · Logic Probe Active' : (pendingFromId ? ' · Click to finish wire' : ' · Click to start wire'))));
+    const hint = logicProbeActive
+      ? ' · Logic Probe Active'
+      : (pendingFromId
+        ? (pendingFromId === socketId ? ' · Click to cancel wire' : ' · Left-Click to connect / short here')
+        : ' · Left-Click to add / short wire');
+    const key = 's|' + socketId + '|' + info.state + '|' + (info.netId || '') + '|' + (info.icId || '') + '|' + hint;
+    if (lastTooltipKey !== key) {
+      lastTooltipKey = key;
+      tt.innerHTML = '';
+      const line1 = el('div', { className: 'tt-line' });
+      const title = info.icId ? (info.icId + ' Pin ' + (info.icPin !== null ? info.icPin : 'N/C') + ' (' + (info.icPinLabel || 'N/C') + ')') : info.label;
+      line1.appendChild(el('strong', null, title));
+      line1.appendChild(el('span', { className: 'tt-state st-' + info.state }, formatStateLabel(info.state)));
+      tt.appendChild(line1);
+      tt.appendChild(el('div', { className: 'tt-sub' }, info.socketId + ' · ' + (info.netId || '') + hint));
+    }
     tt.classList.remove('hidden');
     positionTooltip(clientX, clientY);
   }
@@ -975,6 +1268,7 @@
   function hideTooltip() {
     const tt = document.getElementById('floating-tooltip');
     if (tt) tt.classList.add('hidden');
+    lastTooltipKey = '';
   }
 
   function clearNetHighlight() {
@@ -994,15 +1288,20 @@
 
   function bindBoardEvents() {
     const kit = document.getElementById('trainer-kit');
+
     kit.addEventListener('click', function (ev) {
-      const sockEl = ev.target.closest('[data-socket-id]');
-      if (!sockEl) {
-        if (!ev.target.closest('#zif-picker-popover')) closeZifPicker();
+      if (ev.target.closest('#zif-picker-popover') || ev.target.closest('.zif-socket-well') ||
+          ev.target.closest('.spdt-toggle') || ev.target.closest('.mono-push-btn') ||
+          ev.target.closest('.mini-pill-btn')) {
+        return;
+      }
+      const socketId = resolveSocketAtPoint(ev.clientX, ev.clientY, ev.target);
+      if (!socketId) {
+        closeZifPicker();
         return;
       }
       ev.stopPropagation();
       closeZifPicker();
-      const socketId = sockEl.getAttribute('data-socket-id');
 
       if (logicProbeActive) {
         const info = global.CircuitEngine.getSocketInfo(socketId);
@@ -1011,8 +1310,7 @@
       }
 
       if (!pendingFromId) {
-        pendingFromId = socketId;
-        sockEl.classList.add('wire-origin');
+        setPendingWireOrigin(socketId);
         previewPointer = getKitRelativePoint(ev.clientX, ev.clientY);
         renderWirePreview();
         playClickSound(860, 0.018, 0.055);
@@ -1028,32 +1326,72 @@
       }
     });
 
-    kit.addEventListener('pointermove', function (ev) {
-      if (pendingFromId) { previewPointer = getKitRelativePoint(ev.clientX, ev.clientY); renderWirePreview(); }
-      const sockEl = ev.target.closest('[data-socket-id]');
-      if (sockEl) {
-        const sid = sockEl.getAttribute('data-socket-id');
-        if (hoveredSocketId !== sid) {
-          hoveredSocketId = sid;
-          if (logicProbeActive) highlightNetForSocket(sid);
-          if (pendingFromId) renderWirePreview();
+    function processPointerMove() {
+      pointerMoveRaf = null;
+      const ev = latestPointerEvent;
+      if (!ev) return;
+
+      const sid = resolveSocketAtPoint(ev.clientX, ev.clientY, ev.target);
+      if (sid !== hoveredSocketId) {
+        hoveredSocketId = sid;
+        updateWireHoverHighlight();
+        if (logicProbeActive) {
+          if (sid) highlightNetForSocket(sid);
+          else clearNetHighlight();
         }
+      }
+
+      setSnapTargetSocket(sid);
+
+      if (pendingFromId) {
+        previewPointer = getKitRelativePoint(ev.clientX, ev.clientY);
+        renderWirePreview();
+      }
+
+      if (sid) {
         showSocketTooltip(sid, ev.clientX, ev.clientY);
-      } else if (hoveredSocketId !== null) {
-        hoveredSocketId = null;
-        if (logicProbeActive) clearNetHighlight();
-        if (!hoveredWireId) hideTooltip();
+      } else if (hoveredWireId && wireDomMap[hoveredWireId] && !pendingFromId) {
+        const st = lastState || global.CircuitEngine.getState();
+        const w = st.wires.find(function (item) { return item.id === hoveredWireId; });
+        if (w) showWireTooltip(w, ev.clientX, ev.clientY);
+      } else {
+        hideTooltip();
+      }
+    }
+
+    kit.addEventListener('pointermove', function (ev) {
+      latestPointerEvent = { clientX: ev.clientX, clientY: ev.clientY, target: ev.target };
+      if (pointerMoveRaf === null) {
+        pointerMoveRaf = requestAnimationFrame(processPointerMove);
       }
     });
 
     kit.addEventListener('mouseleave', function () {
       hoveredSocketId = null;
+      setSnapTargetSocket(null);
+      updateWireHoverHighlight();
       if (logicProbeActive) clearNetHighlight();
       if (!hoveredWireId) hideTooltip();
     });
 
     kit.addEventListener('contextmenu', function (ev) {
-      if (pendingFromId) { ev.preventDefault(); cancelPendingWire(); }
+      if (pendingFromId) {
+        ev.preventDefault();
+        cancelPendingWire();
+        return;
+      }
+      // Also support right-clicking directly on a wired socket to remove the latest wire attached to it
+      const sid = resolveSocketAtPoint(ev.clientX, ev.clientY, ev.target);
+      if (sid && lastState && lastState.wires.length > 0) {
+        for (let i = lastState.wires.length - 1; i >= 0; i--) {
+          const w = lastState.wires[i];
+          if (w.from === sid || w.to === sid) {
+            ev.preventDefault();
+            removeWireWithFeedback(w.id);
+            return;
+          }
+        }
+      }
     });
 
     document.addEventListener('keydown', function (ev) {
@@ -1116,6 +1454,7 @@
     if (willOpen) toggleIcTray(false);
     drawer.classList.toggle('collapsed', !willOpen);
     if (btn) { btn.classList.toggle('active', willOpen); btn.setAttribute('aria-expanded', String(willOpen)); }
+    if (willOpen) renderWiringLog(lastState || global.CircuitEngine.getState(), true);
     scheduleWireRender();
     setTimeout(scheduleWireRender, 240);
   }
@@ -1250,11 +1589,16 @@
 
   function startClockScheduler() {
     if (clockHeartbeatTimer) clearInterval(clockHeartbeatTimer);
-    const nowInit = Date.now();
-    CLOCK_SCHEDULE.forEach(function (item) { clockLastTick[item.id] = nowInit; });
+    const nowPerf = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    CLOCK_SCHEDULE.forEach(function (item) { clockNextTick[item.id] = nowPerf + item.halfPeriodMs; });
     clockHeartbeatTimer = setInterval(function () {
-      if (!clockRunning || !lastState || !lastState.powerOn) return;
-      const now = Date.now();
+      const now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+      if (!clockRunning || !lastState || !lastState.powerOn) {
+        for (let i = 0; i < CLOCK_SCHEDULE.length; i++) {
+          clockNextTick[CLOCK_SCHEDULE[i].id] = now + CLOCK_SCHEDULE[i].halfPeriodMs;
+        }
+        return;
+      }
       const activeChannels = new Set(['clk-1hz']);
       for (let i = 0; i < lastState.wires.length; i++) {
         const w = lastState.wires[i];
@@ -1264,13 +1608,20 @@
       if (hoveredSocketId && hoveredSocketId.indexOf('clk-') === 0) activeChannels.add(hoveredSocketId);
       for (let i = 0; i < CLOCK_SCHEDULE.length; i++) {
         const item = CLOCK_SCHEDULE[i];
-        if (!activeChannels.has(item.id)) continue;
-        if (now - clockLastTick[item.id] >= item.periodMs) {
-          clockLastTick[item.id] = now;
+        if (!activeChannels.has(item.id)) {
+          clockNextTick[item.id] = now + item.halfPeriodMs;
+          continue;
+        }
+        if (now >= clockNextTick[item.id]) {
+          // Drift-compensated advance (with cap after background tab suspension)
+          clockNextTick[item.id] += item.halfPeriodMs;
+          if (now - clockNextTick[item.id] > item.halfPeriodMs * 2) {
+            clockNextTick[item.id] = now + item.halfPeriodMs;
+          }
           global.CircuitEngine.tickClock(item.id);
         }
       }
-    }, 25);
+    }, 10);
   }
 
   /* =========================================================================
@@ -1314,9 +1665,16 @@
     for (let i = 1; i <= 10; i++) {
       const led = outputLedEls[i];
       if (!led) continue;
-      const val = state.outputs[i];
-      led.classList.toggle('on', val === '1');
-      led.classList.toggle('conflict', val === 'X');
+      const val = state.powerOn ? state.outputs[i] : 'Z';
+      const isHigh = val === '1';
+      const isLow = val === '0';
+      const isConflict = val === 'X';
+      led.classList.toggle('on', isHigh);
+      led.classList.toggle('state-1', isHigh);
+      led.classList.toggle('state-0', isLow);
+      led.classList.toggle('conflict', isConflict);
+      const nextTitle = 'Output LED ' + i + ' — ' + formatStateLabel(val);
+      if (led.title !== nextTitle) led.title = nextTitle;
     }
 
     updateSevenSeg(1, state.bcdDigits[1]);
@@ -1387,6 +1745,7 @@
     highlightSockets: highlightSockets,
     clearHighlights: clearHighlights,
     showToast: showToast,
+    resolveSocketAtPoint: resolveSocketAtPoint,
     getSocketElement: function (socketId) { return socketElementMap[socketId] || null; }
   };
 
@@ -1401,6 +1760,7 @@
     buildLogicInputsPanel();
     buildBreadboard();
     buildIcTray();
+    buildSlotStatusBar();
     indexAllSockets();
     bindTopBarAndUtilityControls();
     bindBoardEvents();

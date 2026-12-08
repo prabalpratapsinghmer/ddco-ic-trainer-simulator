@@ -1197,8 +1197,10 @@
         if (lastProbeHoverSocket !== null) { lastProbeHoverSocket = null; updateProbeHud(null, 0, 0); }
         return;
       }
-      const sockEl = ev.target && ev.target.closest ? ev.target.closest('[data-socket-id]') : null;
-      if (sockEl) { lastProbeHoverSocket = sockEl.getAttribute('data-socket-id'); updateProbeHud(lastProbeHoverSocket, ev.clientX, ev.clientY); }
+      const sid = (global.TrainerUI && typeof global.TrainerUI.resolveSocketAtPoint === 'function')
+        ? global.TrainerUI.resolveSocketAtPoint(ev.clientX, ev.clientY, ev.target)
+        : ((ev.target && ev.target.closest && ev.target.closest('[data-socket-id]')) ? ev.target.closest('[data-socket-id]').getAttribute('data-socket-id') : null);
+      if (sid) { lastProbeHoverSocket = sid; updateProbeHud(lastProbeHoverSocket, ev.clientX, ev.clientY); }
       else { lastProbeHoverSocket = null; updateProbeHud(null, 0, 0); }
     });
   }

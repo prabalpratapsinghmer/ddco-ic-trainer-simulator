@@ -613,21 +613,28 @@ body.logic-probe-active .trainer-kit {
 }
 
 /* ==========================================================================
-   UPPER TIER: BCD TO DECIMAL + OUTPUT INDICATORS & PINS
+   UPPER TIER: MONO PULSE, TTL CLOCK + OUTPUT INDICATORS & PINS
    ========================================================================== */
 
 .tier-upper {
   display: grid;
-  grid-template-columns: 310px 1fr;
+  grid-template-columns: 372px 1fr;
   gap: 16px;
   align-items: stretch;
   padding-bottom: 12px;
 }
 
-.panel-bcd-column {
+.panel-top-left-column {
   display: flex;
   flex-direction: column;
   gap: 7px;
+}
+
+.top-clock-mono-row {
+  display: grid;
+  grid-template-columns: 118px 1fr;
+  gap: 10px;
+  flex: 1;
 }
 
 .trainer-title-plate {
@@ -647,14 +654,16 @@ body.logic-probe-active .trainer-kit {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
+  padding: 8px 14px 10px;
 }
 
 .bcd-layout {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  justify-content: space-around;
+  gap: 12px;
   margin-top: 6px;
+  flex: 1;
 }
 
 .bcd-pin-col {
@@ -1339,7 +1348,7 @@ body.logic-probe-active .trainer-kit {
 
 .utilities-top-row {
   display: grid;
-  grid-template-columns: 82px 118px 1fr;
+  grid-template-columns: 86px 1fr;
   gap: 10px;
   flex: 1;
 }
@@ -1622,6 +1631,13 @@ body.logic-probe-active .trainer-kit {
   z-index: 7;
 }
 
+.bb-hole.wire-snap-target {
+  border-color: #22c55e;
+  box-shadow: 0 0 0 2.5px #22c55e, 0 0 8px rgba(34, 197, 94, 0.9);
+  transform: scale(1.48);
+  z-index: 8;
+}
+
 .bb-hole.net-highlight {
   border-color: #22c55e;
   box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.85);
@@ -1690,6 +1706,12 @@ body.logic-probe-active .trainer-kit {
   transform: scale(1.16);
   box-shadow: 0 0 0 3px #38bdf8, 0 0 12px rgba(56, 189, 248, 0.9);
   z-index: 9;
+}
+
+.banana-socket.wire-snap-target {
+  transform: scale(1.18);
+  box-shadow: 0 0 0 3px #22c55e, 0 0 14px rgba(34, 197, 94, 0.95);
+  z-index: 10;
 }
 
 .banana-socket.net-highlight {
@@ -1782,7 +1804,7 @@ body.logic-probe-active .trainer-kit {
   border-radius: 50%;
   border: 2px solid #2b2f35;
   box-shadow: inset 0 2px 3px rgba(0, 0, 0, 0.65), 0 1px 2px rgba(255, 255, 255, 0.7);
-  transition: background 0.08s ease, box-shadow 0.08s ease;
+  transition: background 0.09s ease, box-shadow 0.09s ease, transform 0.09s ease;
 }
 
 .led-red {
@@ -1798,6 +1820,33 @@ body.logic-probe-active .trainer-kit {
 }
 
 .led-red.conflict {
+  background: radial-gradient(circle at 35% 32%, #fef08a 0%, #f59e0b 55%, #dc2626 100%);
+  animation: led-conflict 0.38s ease-in-out infinite;
+}
+
+/* Bi-Color Logic Output Indicator LEDs: 1 = Red, 0 = #CCFF33, Z/Off = Unlit */
+.led-output {
+  background: radial-gradient(circle at 35% 32%, #525a66 0%, #2a3038 60%, #15191e 100%);
+}
+
+.led-output.state-1,
+.led-output.on {
+  background: radial-gradient(circle at 35% 32%, #ffd6d6 0%, #ff2424 42%, #b91c1c 100%);
+  box-shadow:
+    0 0 8px 2px rgba(255, 38, 38, 0.92),
+    0 0 18px 5px rgba(255, 38, 38, 0.45),
+    inset 0 1px 2px rgba(255, 255, 255, 0.82);
+}
+
+.led-output.state-0 {
+  background: radial-gradient(circle at 35% 32%, #f5ffd1 0%, #CCFF33 46%, #88b800 100%);
+  box-shadow:
+    0 0 8px 2px rgba(204, 255, 51, 0.9),
+    0 0 18px 5px rgba(204, 255, 51, 0.42),
+    inset 0 1px 2px rgba(255, 255, 255, 0.85);
+}
+
+.led-output.conflict {
   background: radial-gradient(circle at 35% 32%, #fef08a 0%, #f59e0b 55%, #dc2626 100%);
   animation: led-conflict 0.38s ease-in-out infinite;
 }
@@ -1876,13 +1925,18 @@ body.logic-probe-active .trainer-kit {
 .wire-hit {
   fill: none;
   stroke: transparent;
-  stroke-width: 14;
+  stroke-width: 13;
   stroke-linecap: round;
   pointer-events: stroke;
-  cursor: pointer;
+  cursor: context-menu;
 }
 
-.wire-group:hover .wire-body {
+.wiring-active .wire-hit,
+body.logic-probe-active .wire-hit {
+  pointer-events: none !important;
+}
+
+.wire-group.wire-hovered .wire-body {
   stroke-width: 5.4;
   filter: drop-shadow(0 0 4px rgba(56, 189, 248, 0.9));
 }
